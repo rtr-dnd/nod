@@ -45,7 +45,7 @@
   .ghost.g1 { transform: translateY(22px) scale(.96); opacity: .8; }
   .ghost.g2 { transform: translateY(40px) scale(.92); opacity: .5; }
   .card { max-height: calc(100% - 40px); overflow: auto; padding: 26px 30px 24px; box-shadow: 0 10px 30px rgba(60,40,10,.12);
-    transform-origin: 50% 85%; transition: transform .2s ease, opacity .2s ease; }
+    transform-origin: 50% 85%; will-change: transform, opacity; }
   .card .meta { font-size: 12px; color: var(--sub); margin-bottom: 8px; display: flex; gap: 8px; align-items: center; }
   .tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; color: #fff; }
   .tag.huh { background: var(--huh); } .tag.answer { background: var(--ask); } .tag.gap { background: var(--gap); }
@@ -66,13 +66,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* うなずき・聞き返しのアニメーション */
-  .card.enter { opacity: 0; transform: translateY(26px) scale(.97); }
-  .card.enter-back { opacity: 0; transform: translateY(-40px) scale(.98); }
-  .card.nodding { animation: nod .28s ease-in-out; }
-  @keyframes nod { 0% { transform: none; } 45% { transform: translateY(16px) rotateX(16deg); } 100% { transform: none; } }
-  .card.leave { opacity: 0; transform: translateY(-70px) scale(.97); transition: transform .2s ease-in, opacity .2s ease-in; }
-  .card.tilt { animation: tilt .42s ease-out forwards; }
-  @keyframes tilt { 0% { transform: none; } 50% { transform: rotate(-5deg) translateX(-10px); } 100% { transform: rotate(-3deg) translateX(-6px); } }
+  .card.leaving { pointer-events: none; }
   .card.shake { animation: shake .3s; }
   @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
   .stamp { position: absolute; right: 22px; top: 18px; width: 66px; height: 66px; border-radius: 50%;
@@ -136,8 +130,8 @@
       <button class="b-huh" id="b-huh">ん？</button>
       <button class="b-nod" id="b-nod">うん</button>
     </div>
-    <div id="qbar"><input id="qin" placeholder="質問を入力（Enter で送信 / Esc でやめる）" autocomplete="off"></div>
-    <div id="keys"><kbd>Space</kbd><kbd>Enter</kbd> うん　<kbd>?</kbd> ん？　<kbd>←</kbd> 戻る　<kbd>→</kbd> 頷かずに次へ　ほかのキー → 質問</div>
+    <div id="qbar"><input id="qin" placeholder="そのまま打つと質問になります（Enter で送信 / Esc で消す）" autocomplete="off"></div>
+    <div id="keys"><kbd>Space</kbd><kbd>Enter</kbd><kbd>→</kbd> うん　<kbd>?</kbd> ん？　<kbd>←</kbd> 戻る　ほかのキー → 質問（日本語入力のままでOK）</div>
   </div>
 </section>
 
@@ -190,7 +184,7 @@ async function start() {
   Object.assign(state, { deckId: null, cards: [], idx: 0, mainLoading: true, mainError: "", busy: false, history: [], t0: Date.now(),
     mode: document.querySelector("input[name=mode]:checked").value });
   $("#setup").classList.add("hidden"); $("#deck").classList.remove("hidden");
-  render("enter");
+  render(); keepFocus();
   try {
     await stream("/api/deck", { text, mode: state.mode, model: $("#model").value, purpose: $("#purpose").value }, (m) => {
       if (m.type === "meta") state.deckId = m.deckId;
@@ -206,12 +200,19 @@ async function start() {
 // 新しいカードが来たとき:今見ている位置が「読み込み中」なら描き直す
 function onCardsChanged(changedIdx) {
   renderDots();
-  if (!curEl()?.dataset.real && changedIdx >= state.idx) render("enter");
-  else renderGhosts();
+  // 今見ている位置の中身が変わったとき(読み込み中→カード、考え中→回答、生成中→おわり)だけ、その場で差し替える
+  const el = curEl();
+  if (el && el._sig !== sigOf(state.idx)) {
+    const fresh = buildCard(state.idx);
+    el.className = fresh.className; el.innerHTML = fresh.innerHTML; el._sig = fresh._sig;
+    if (fresh.dataset.real) el.dataset.real = "1"; else delete el.dataset.real;
+    [...el.children].forEach((ch) => ch.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 }));
+  }
+  renderGhosts();
 }
 
 // ---------- 描画 ----------
-const curEl = () => $("#stage .card");
+const curEl = () => $("#stage .card:not(.leaving)");
 function cardHTML(c, i) {
   if (!c) {
     if (state.mainLoading) return { cls: "pending", html: `<div class="meta">${state.cards.length + 1} 枚目</div><h2><span class="spinner"></span>カードを作っています…</h2><div class="body">LLM が続きを区切っています。</div>` };
@@ -240,18 +241,34 @@ function endHTML() {
     <p class="hint">頷いていないカード（灰色の点）があれば上の点から飛べます。</p>
     <button onclick="jump(0)">最初から見直す</button><button onclick="goHome()">新しい文書</button>` };
 }
-function render(anim) {
-  const old = curEl();
-  if (old) old.remove();
-  const c = state.cards[state.idx];
-  const { cls, html, real } = cardHTML(c, state.idx);
+const sigOf = (i) => state.cards[i] || (state.mainLoading ? "loading" : "end");
+function buildCard(i) {
+  const { cls, html, real } = cardHTML(state.cards[i], i);
   const el = document.createElement("div");
-  el.className = `card ${cls} ${anim || ""}`;
+  el.className = `card ${cls}`;
   el.innerHTML = html;
   if (real) el.dataset.real = "1";
+  el._sig = sigOf(i);
+  return el;
+}
+// exit: 古いカードの動き(keyframes と所要時間) / dir: 新しいカードが来る向き(1=下から, -1=上から)
+let running = [];
+async function render(dir = 1, exit = null) {
+  const old = curEl();
+  const el = buildCard(state.idx);
   $("#stage").appendChild(el);
-  if (anim) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("enter", "enter-back")));
+  if (old) { old.classList.add("leaving"); $("#stage").appendChild(old); } // 古いカードを手前に
   renderGhosts(); renderDots();
+  const anims = [];
+  const exitDur = exit ? exit.duration : 180;
+  const enterDelay = exit ? exit.enterAt : 60;
+  if (old) anims.push(old.animate(exit ? exit.frames : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${dir * -40}px) scale(.98)` }],
+    { duration: exitDur, easing: exit ? "linear" : "ease-in", fill: "forwards" }));
+  anims.push(el.animate([{ opacity: 0, transform: `translateY(${dir * 24}px) scale(.96)` }, { opacity: 1, transform: "none" }],
+    { duration: 240, delay: old ? enterDelay : 0, easing: "cubic-bezier(.2,.8,.3,1)", fill: "backwards" }));
+  running = anims;
+  await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+  if (old) old.remove();
 }
 function renderGhosts() {
   $("#stage").querySelectorAll(".ghost").forEach((g) => g.remove());
@@ -269,27 +286,43 @@ function renderDots() {
 $("#dots").addEventListener("click", (e) => { const i = e.target.dataset?.i; if (i != null) jump(+i); });
 
 // ---------- 操作 ----------
-let animating = false;
+let animating = false, queued = 0;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function stamp(el, kind, text) { const s = document.createElement("div"); s.className = `stamp ${kind}`; s.textContent = text; el.appendChild(s); }
+const finishRunning = () => running.forEach((a) => { try { a.finish(); } catch {} });
+
+// うん: 小さく頷く(下に沈んで戻る) → そのまま上に抜ける。抜け始めと同時に次のカードが下からせり上がる
+const NOD = { duration: 480, enterAt: 230, frames: [
+  { offset: 0, transform: "translateY(0) rotateX(0deg)", opacity: 1, easing: "cubic-bezier(.3,0,.5,1)" },
+  { offset: .28, transform: "translateY(14px) rotateX(14deg)", opacity: 1, easing: "cubic-bezier(.4,0,.4,1)" },
+  { offset: .55, transform: "translateY(0) rotateX(0deg)", opacity: 1, easing: "cubic-bezier(.5,0,.9,.7)" },
+  { offset: .88, transform: "translateY(-90px) rotateX(0deg) scale(.98)", opacity: 1, easing: "linear" },
+  { offset: 1, transform: "translateY(-115px) rotateX(0deg) scale(.98)", opacity: 0 } ] };
+const HUH = { duration: 640, enterAt: 460, frames: [
+  { offset: 0, transform: "rotate(0deg) translateX(0)", opacity: 1, easing: "cubic-bezier(.3,0,.3,1)" },
+  { offset: .45, transform: "rotate(-5deg) translateX(-10px)", opacity: 1 },
+  { offset: .7, transform: "rotate(-4deg) translateX(-8px)", opacity: 1, easing: "ease-in" },
+  { offset: .92, transform: "rotate(-4deg) translateX(-8px) translateY(-80px)", opacity: 1 },
+  { offset: 1, transform: "rotate(-4deg) translateX(-8px) translateY(-100px)", opacity: 0 } ] };
+const ASK = { duration: 420, enterAt: 220, frames: [
+  { offset: 0, transform: "none", opacity: 1 }, { offset: .45, transform: "none", opacity: 1, easing: "ease-in" },
+  { offset: .9, transform: "translateY(-80px) scale(.98)", opacity: 1 },
+  { offset: 1, transform: "translateY(-100px) scale(.98)", opacity: 0 } ] };
 
 async function nod() {
   const c = state.cards[state.idx], el = curEl();
-  if (!c || c.pending || animating) { if (el && c?.pending) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); } return; }
+  if (animating) { queued++; finishRunning(); return; } // 連打したら今の動きを早送りして次へ
+  if (!c || c.pending) { if (el && c?.pending) el.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(0)" }], { duration: 280 }); return; }
   animating = true;
   if (!c.reaction) c.reaction = "nod";
   stamp(el, "nod", "うん");
-  el.classList.add("nodding");
-  await wait(260);
-  el.classList.add("leave");
-  await wait(150);
   state.idx++;
-  render("enter");
+  await render(1, NOD);
   animating = false;
+  if (queued) { queued--; nod(); }
 }
-async function forward() { if (state.idx < state.cards.length) { state.idx++; render("enter"); } }
-function back() { if (state.idx > 0) { state.idx--; render("enter-back"); } }
-function jump(i) { state.idx = Math.max(0, Math.min(i, state.cards.length)); render("enter"); }
+function back() { if (state.idx > 0 && !animating) { finishRunning(); state.idx--; render(-1); } }
+function jump(i) { finishRunning(); state.idx = Math.max(0, Math.min(i, state.cards.length)); render(); }
 function goHome() { $("#deck").classList.add("hidden"); $("#setup").classList.remove("hidden"); }
 
 async function ask(kind, question = "") {
@@ -297,70 +330,97 @@ async function ask(kind, question = "") {
   if (!c || c.pending || animating) return;
   animating = true;
   c.reaction = kind === "huh" ? "huh" : (c.reaction === "huh" ? "huh" : "ask");
-  if (kind === "huh") { stamp(el, "huh", "ん？"); el.classList.add("tilt"); await wait(420); }
-  else { stamp(el, "ask", "質問"); await wait(260); }
-  el.classList.add("leave"); await wait(150);
+  finishRunning();
+  stamp(el, kind === "huh" ? "huh" : "ask", kind === "huh" ? "ん？" : "質問");
   const from = state.idx;
   state.history.push({ head: c.head, kind, question });
   const ph = { pending: true, kind: kind === "huh" ? "huh" : "answer", question, head: "", body: "" };
   state.cards.splice(from + 1, 0, ph);
   state.idx = from + 1;
-  render("enter");
-  animating = false;
+  render(1, kind === "huh" ? HUH : ASK).then(() => { animating = false; });
   const real = state.cards.filter((x) => !x.pending);
   const payload = { deckId: state.deckId, cardIndex: real.indexOf(c), kind, question, history: state.history.slice(0, -1),
     cards: real.map((x) => ({ head: x.head, body: x.body, source: x.source, kind: x.kind })) };
-  let got = 0, last = null;
+  // 「考えています…」カードは、届いたカードの後ろに残し続け、回答が出そろったら消す(順番どおりに読めるように)
+  let got = 0;
+  const insertBeforePh = (card) => {
+    const pos = state.cards.indexOf(ph);
+    state.cards.splice(pos, 0, card);
+    if (pos < state.idx) state.idx++; // 念のため: 見ているカードがずれないように
+    onCardsChanged(pos);
+  };
   try {
     await stream("/api/ask", payload, (m) => {
-      if (m.type === "card") {
-        const card = { ...m.card, reaction: null };
-        const at = state.cards.indexOf(ph);
-        if (at >= 0) state.cards[at] = card; else state.cards.splice(state.cards.indexOf(last) + 1, 0, card);
-        last = card; got++;
-        onCardsChanged(state.cards.indexOf(card));
-      }
+      if (m.type === "card") { insertBeforePh({ ...m.card, reaction: null }); got++; }
       if (m.type === "error") throw new Error(m.error);
     });
     if (!got) throw new Error("回答が空でした");
   } catch (e) {
-    const at = state.cards.indexOf(ph);
-    if (at >= 0) { ph.error = String(e.message || e); if (at === state.idx) render(); }
-    else { state.cards.splice(state.cards.indexOf(last) + 1, 0, { kind: "answer", head: "（途中でエラー）", body: String(e.message || e), reaction: null }); renderDots(); }
+    insertBeforePh({ kind: kind === "huh" ? "huh" : "answer", head: "（エラーで回答が途中までになりました）", body: String(e.message || e), reaction: null });
   }
+  const at = state.cards.indexOf(ph);
+  state.cards.splice(at, 1);
+  if (at < state.idx) state.idx--;
+  onCardsChanged(at);
 }
 
 // ---------- キー操作 ----------
+// デスクトップでは質問欄を常にフォーカスしておく。こうすると日本語入力オンでも1文字目から IME で変換される。
+// 欄が空のときだけ Space/Enter/→/?/← をカード操作として扱う。
+const desktop = matchMedia("(hover: hover) and (pointer: fine)").matches;
+const qin = $("#qin");
+const keepFocus = () => { if (desktop && !$("#deck").classList.contains("hidden") && document.activeElement !== qin && !getSelection().toString()) qin.focus({ preventScroll: true }); };
+let suppressIme = false; // IME オンで ? を押したとき、入力欄に入る「？」を捨てる
+
+function hotkey(e) {
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (e.key === " " || e.key === "Enter" || e.key === "ArrowRight") { e.preventDefault(); nod(); return true; }
+  if (e.key === "ArrowLeft") { e.preventDefault(); back(); return true; }
+  if (e.key === "?" || e.key === "？" || (e.code === "Slash" && e.shiftKey)) {
+    e.preventDefault();
+    if (e.keyCode === 229) suppressIme = true; // IME オン: keydown を止めても「？」の変換が始まるので後で消す
+    ask("huh"); return true;
+  }
+  return false;
+}
 document.addEventListener("keydown", (e) => {
   if ($("#deck").classList.contains("hidden")) {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); start(); }
     return;
   }
-  if (e.target === $("#qin")) return;
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === " " || e.key === "Enter") { e.preventDefault(); return nod(); }
-  if (e.key === "?" || e.key === "？" || (e.code === "Slash" && e.shiftKey)) { e.preventDefault(); return ask("huh"); }
-  if (e.key === "ArrowLeft" || e.key === "Backspace") { e.preventDefault(); return back(); }
-  if (e.key === "ArrowRight") { e.preventDefault(); return forward(); }
-  if (e.key === "Escape") return;
-  if (e.key.length === 1 || e.key === "Process") $("#qin").focus(); // 押したキーはそのまま入力欄に入る
+  if (e.target === qin) return;
+  if (hotkey(e)) return;
+  if (e.key.length === 1 || e.key === "Process") qin.focus(); // フォーカスが外れていたとき(スマホなど)
 });
-$("#qin").addEventListener("keydown", (e) => {
-  if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === "Escape") { e.preventDefault(); $("#qin").value = ""; $("#qin").blur(); }
+qin.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
+  if (qin.value === "" && e.key !== "Process" && hotkey(e)) return;
+  if (qin.value === "" && e.keyCode === 229 && e.code === "Slash" && e.shiftKey) { hotkey(e); return; }
+  if (e.keyCode === 229) return;
+  if (e.key === "Escape") { e.preventDefault(); qin.value = ""; if (!desktop) qin.blur(); }
   if (e.key === "Enter") {
     e.preventDefault();
-    const v = $("#qin").value.trim();
-    $("#qin").value = ""; $("#qin").blur();
+    const v = qin.value.trim();
+    qin.value = ""; if (!desktop) qin.blur();
     if (!v) return;
     if (v === "?" || v === "？") ask("huh"); else ask("question", v);
   }
 });
+function clearIme() { qin.blur(); setTimeout(() => { qin.value = ""; keepFocus(); }, 0); }
+qin.addEventListener("input", () => {
+  const v = qin.value;
+  if (suppressIme && /^[?？]?$/.test(v)) { suppressIme = false; if (v) clearIme(); return; }
+  suppressIme = false;
+  if (/^[?？]$/.test(v)) { clearIme(); ask("huh"); return; }      // IME 経由で「？」が入った
+  if (/^[\s　]+$/.test(v)) { qin.value = ""; nod(); }            // IME の全角スペース
+});
+document.addEventListener("mouseup", () => setTimeout(keepFocus, 0));
+window.addEventListener("focus", keepFocus);
 $("#go").onclick = start;
 $("#home").onclick = goHome;
-$("#b-nod").onclick = (e) => { e.currentTarget.blur(); nod(); };
-$("#b-huh").onclick = (e) => { e.currentTarget.blur(); ask("huh"); };
-$("#b-back").onclick = (e) => { e.currentTarget.blur(); back(); };
+$("#b-nod").onclick = (e) => { e.currentTarget.blur(); nod(); keepFocus(); };
+$("#b-huh").onclick = (e) => { e.currentTarget.blur(); ask("huh"); keepFocus(); };
+$("#b-back").onclick = (e) => { e.currentTarget.blur(); back(); keepFocus(); };
 </script>
 </body>
 </html>

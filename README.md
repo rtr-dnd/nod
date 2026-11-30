@@ -2,10 +2,11 @@
 
 長文を「一度に頷ける単位」のカードに分けて、一枚ずつ頷きながら読むための実験。
 
-- `Space` / `Enter`: うん(頷いて次へ)
+- `Space` / `Enter` / `→`: うん(頷いて次へ)
 - `?`: ん？(そのカードを LLM が噛み砕いて補足 → 補足カードが直後に入る)
-- `←` / `Backspace`: 戻る、`→`: 頷かずに次へ
-- それ以外のキー: そのまま質問入力 → 回答カードが直後に入る
+- `←`: 戻る
+- それ以外のキー: そのまま質問入力 → 回答カードが直後に入る(PC では質問欄を常にフォーカスしているので、日本語入力オンのままでも1文字目から変換できる。欄が空のときだけ上のキーがカード操作になる)
+- アニメーションは Web Animations API。DevTools の Animations パネルや CDP `Animation.setPlaybackRate` でスロー再生して確認できる
 
 ## 仕組み
 - `server.mjs`(依存なし Node)が Claude Code CLI を `claude -p --tools "" --output-format stream-json` で子プロセス起動し、JSONL を1行ずつカードとしてブラウザへ流す
