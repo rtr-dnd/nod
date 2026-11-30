@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>うなずきカード</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #fffdf8; --ink: #23201b; --sub: #7a7266; --line: #e3ddd0;
+    --nod: #2f8f5b; --huh: #d99a1e; --ask: #3b6fc4; --gap: #c0392b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+  button { font: inherit; cursor: pointer; }
+  .hidden { display: none !important; }
+
+  /* ---------- 入力画面 ---------- */
+  #setup { max-width: 760px; margin: 0 auto; padding: 28px 18px 40px; }
+  #setup h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .05em; }
+  #setup .lead { color: var(--sub); font-size: 14px; margin: 0 0 18px; line-height: 1.7; }
+  #src { width: 100%; height: 46vh; min-height: 220px; padding: 14px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--card); font: 14px/1.7 inherit; font-family: inherit; resize: vertical; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 12px; font-size: 14px; }
+  .row label { display: flex; gap: 6px; align-items: center; }
+  #purpose { flex: 1; min-width: 240px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; }
+  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); }
+  .primary { background: var(--ink); color: #fff; border: 0; border-radius: 10px; padding: 11px 22px; font-weight: 600; }
+  .primary:disabled { opacity: .4; }
+  .hint { color: var(--sub); font-size: 12px; }
+
+  /* ---------- カード画面 ---------- */
+  #deck { height: 100%; display: flex; flex-direction: column; }
+  #top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; font-size: 13px; color: var(--sub); }
+  #top .back { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; color: var(--sub); }
+  #dots { flex: 1; display: flex; gap: 3px; flex-wrap: wrap; align-items: center; }
+  .dot { width: 9px; height: 9px; border-radius: 3px; background: #ddd6c8; cursor: pointer; }
+  .dot.sub { width: 6px; height: 6px; border-radius: 50%; }
+  .dot.nod { background: var(--nod); } .dot.huh { background: var(--huh); } .dot.ask { background: var(--ask); }
+  .dot.cur { outline: 2px solid var(--ink); outline-offset: 1px; }
+  #stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; padding: 8px 16px; perspective: 900px; overflow: hidden; }
+  .ghost, .card { position: absolute; width: min(680px, calc(100% - 32px)); border-radius: 18px; background: var(--card);
+    border: 1px solid var(--line); }
+  .ghost { height: 52%; box-shadow: 0 2px 8px rgba(0,0,0,.04); }
+  .ghost.g1 { transform: translateY(22px) scale(.96); opacity: .8; }
+  .ghost.g2 { transform: translateY(40px) scale(.92); opacity: .5; }
+  .card { max-height: calc(100% - 40px); overflow: auto; padding: 26px 30px 24px; box-shadow: 0 10px 30px rgba(60,40,10,.12);
+    transform-origin: 50% 85%; transition: transform .2s ease, opacity .2s ease; }
+  .card .meta { font-size: 12px; color: var(--sub); margin-bottom: 8px; display: flex; gap: 8px; align-items: center; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; color: #fff; }
+  .tag.huh { background: var(--huh); } .tag.answer { background: var(--ask); } .tag.gap { background: var(--gap); }
+  .card h2 { font-size: 21px; line-height: 1.45; margin: 0 0 14px; }
+  .card .q { font-size: 14px; color: var(--ask); margin: -6px 0 12px; }
+  .card .body { font-size: 16.5px; line-height: 1.85; white-space: pre-wrap; word-break: break-word; }
+  .card .body table { border-collapse: collapse; font-size: 14px; white-space: normal; margin: 4px 0; }
+  .card .body td, .card .body th { border: 1px solid var(--line); padding: 3px 8px; }
+  .card .body code { background: #f0ebe0; padding: 0 4px; border-radius: 4px; font-size: .92em; }
+  .num { background: linear-gradient(transparent 62%, #ffe28a 62%); font-variant-numeric: tabular-nums; }
+  .check { margin-top: 16px; font-size: 13.5px; color: #6b4b00; background: #fff4d6; border-radius: 10px; padding: 8px 12px; }
+  .check::before { content: "確認: "; font-weight: 700; }
+  details.src { margin-top: 16px; font-size: 13.5px; color: var(--sub); }
+  details.src summary { cursor: pointer; }
+  details.src div { white-space: pre-wrap; margin-top: 6px; padding: 8px 12px; border-left: 3px solid var(--line); line-height: 1.7; }
+  .pending .body { color: var(--sub); }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--ink); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* うなずき・聞き返しのアニメーション */
+  .card.enter { opacity: 0; transform: translateY(26px) scale(.97); }
+  .card.enter-back { opacity: 0; transform: translateY(-40px) scale(.98); }
+  .card.nodding { animation: nod .28s ease-in-out; }
+  @keyframes nod { 0% { transform: none; } 45% { transform: translateY(16px) rotateX(16deg); } 100% { transform: none; } }
+  .card.leave { opacity: 0; transform: translateY(-70px) scale(.97); transition: transform .2s ease-in, opacity .2s ease-in; }
+  .card.tilt { animation: tilt .42s ease-out forwards; }
+  @keyframes tilt { 0% { transform: none; } 50% { transform: rotate(-5deg) translateX(-10px); } 100% { transform: rotate(-3deg) translateX(-6px); } }
+  .card.shake { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  .stamp { position: absolute; right: 22px; top: 18px; width: 66px; height: 66px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px;
+    border: 3px solid currentColor; transform: rotate(-12deg) scale(.4); opacity: 0; animation: stamp .22s ease-out forwards; pointer-events: none; background: rgba(255,255,255,.7); }
+  .stamp.nod { color: var(--nod); } .stamp.huh { color: var(--huh); } .stamp.ask { color: var(--ask); font-size: 16px; }
+  @keyframes stamp { to { transform: rotate(-12deg) scale(1); opacity: .9; } }
+  .seen { position: absolute; right: 18px; top: 14px; font-size: 12px; font-weight: 700; }
+  .seen.nod { color: var(--nod); } .seen.huh { color: var(--huh); } .seen.ask { color: var(--ask); }
+
+  #bottom { padding: 8px 16px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  #btns { display: flex; gap: 10px; }
+  #btns button { border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 10px 20px; font-weight: 600; }
+  #btns .b-nod { background: var(--nod); color: #fff; border-color: var(--nod); min-width: 110px; }
+  #btns .b-huh { color: var(--huh); border-color: var(--huh); }
+  #qbar { width: min(680px, 100%); display: flex; gap: 8px; }
+  #qin { flex: 1; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font: inherit; font-size: 15px; }
+  #qin:focus { outline: 2px solid var(--ask); border-color: transparent; }
+  #keys { font-size: 12px; color: var(--sub); }
+  kbd { font-family: inherit; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: #fff; }
+  .end h2 { margin-bottom: 18px; }
+  .end .stats { display: flex; gap: 18px; font-size: 15px; margin-bottom: 18px; }
+  .end .stats b { font-size: 24px; display: block; }
+  .end button { margin-right: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 16px; background: #fff; }
+  .err { color: var(--gap); }
+</style>
+</head>
+<body>
+
+<section id="setup">
+  <h1>うなずきカード</h1>
+  <p class="lead">把握・確認したい長文を貼ると、LLM が「一度に頷ける単位」のカードに分けます。<br>
+    <kbd>Space</kbd>/<kbd>Enter</kbd> で頷いて次へ、<kbd>?</kbd> で「ん？」と聞き返し、それ以外のキーを打つとそのまま質問できます。</p>
+  <textarea id="src" placeholder="ここに長文を貼り付け（AI が作った計画書のドラフト、状況報告など）"></textarea>
+  <div class="row">
+    <input id="purpose" placeholder="目的（任意）例: 会議計画書の日付・金額・人名が正しいか確認したい">
+  </div>
+  <div class="row">
+    <label><input type="radio" name="mode" value="verbatim" checked> 原文をそのまま区切る（改変なし・確認向け）</label>
+    <label><input type="radio" name="mode" value="explain"> 噛み砕いて言い直す（理解向け）</label>
+  </div>
+  <div class="row">
+    <label>モデル <select id="model"><option value="haiku">Haiku（速い）</option><option value="sonnet" selected>Sonnet</option><option value="opus">Opus（丁寧）</option></select></label>
+    <span style="flex:1"></span>
+    <span class="hint">⌘/Ctrl+Enter でも開始</span>
+    <button class="primary" id="go">カードにする</button>
+  </div>
+</section>
+
+<section id="deck" class="hidden">
+  <div id="top">
+    <button class="back" id="home" title="入力画面に戻る">✕</button>
+    <span id="count"></span>
+    <div id="dots"></div>
+    <span id="status"></span>
+  </div>
+  <div id="stage"></div>
+  <div id="bottom">
+    <div id="btns">
+      <button id="b-back">← 戻る</button>
+      <button class="b-huh" id="b-huh">ん？</button>
+      <button class="b-nod" id="b-nod">うん</button>
+    </div>
+    <div id="qbar"><input id="qin" placeholder="質問を入力（Enter で送信 / Esc でやめる）" autocomplete="off"></div>
+    <div id="keys"><kbd>Space</kbd><kbd>Enter</kbd> うん　<kbd>?</kbd> ん？　<kbd>←</kbd> 戻る　<kbd>→</kbd> 頷かずに次へ　ほかのキー → 質問</div>
+  </div>
+</section>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const state = { deckId: null, cards: [], idx: 0, mainLoading: false, mainError: "", busy: false, history: [], t0: 0, mode: "verbatim" };
+
+// ---------- 表示用の小さな Markdown ----------
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function inline(s, nums) {
+  s = esc(s);
+  if (nums) s = s.replace(/(?<![\w])((?:[¥$＄]\s?)?\d[\d,，.．:：\/／]*(?:\s?(?:年|月|日|時|分|秒|円|万円|千円|億円|%|％|名|人|件|回|日間|時間|分間|部屋|室|枚|個|本|ページ|頁|km|m|kg|GB|MB))*)/g, '<span class="num">$1</span>');
+  return s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+function md(text, nums) {
+  const lines = String(text).split("\n");
+  let out = "", i = 0;
+  while (i < lines.length) {
+    if (/^\s*\|.*\|\s*$/.test(lines[i])) {
+      let rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(lines[i]); i++; }
+      rows = rows.filter((r) => !/^\s*\|[\s:\-|]+\|\s*$/.test(r));
+      out += "<table>" + rows.map((r, k) => "<tr>" + r.trim().slice(1, -1).split("|").map((c) => `<td>${inline(c.trim(), nums)}</td>`).join("") + "</tr>").join("") + "</table>";
+      continue;
+    }
+    const h = lines[i].match(/^(#{1,6})\s+(.*)$/);
+    out += (h ? `<b>${inline(h[2], nums)}</b>` : inline(lines[i], nums)) + (i < lines.length - 1 ? "\n" : "");
+    i++;
+  }
+  return out;
+}
+
+// ---------- ストリーミング受信 ----------
+async function stream(url, payload, onMsg) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  if (!r.ok) throw new Error(await r.text());
+  const rd = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+  for (;;) {
+    const { value, done } = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) onMsg(JSON.parse(l)); }
+  }
+}
+
+// ---------- 開始 ----------
+async function start() {
+  const text = $("#src").value;
+  if (!text.trim()) return $("#src").focus();
+  Object.assign(state, { deckId: null, cards: [], idx: 0, mainLoading: true, mainError: "", busy: false, history: [], t0: Date.now(),
+    mode: document.querySelector("input[name=mode]:checked").value });
+  $("#setup").classList.add("hidden"); $("#deck").classList.remove("hidden");
+  render("enter");
+  try {
+    await stream("/api/deck", { text, mode: state.mode, model: $("#model").value, purpose: $("#purpose").value }, (m) => {
+      if (m.type === "meta") state.deckId = m.deckId;
+      if (m.type === "card") { state.cards.push({ ...m.card, reaction: null }); onCardsChanged(state.cards.length - 1); }
+      if (m.type === "error") state.mainError = m.error;
+      if (m.type === "done") $("#status").textContent = `生成 ${(m.ms / 1000).toFixed(1)}秒`;
+    });
+  } catch (e) { state.mainError = String(e.message || e); }
+  state.mainLoading = false;
+  onCardsChanged(state.cards.length);
+}
+
+// 新しいカードが来たとき:今見ている位置が「読み込み中」なら描き直す
+function onCardsChanged(changedIdx) {
+  renderDots();
+  if (!curEl()?.dataset.real && changedIdx >= state.idx) render("enter");
+  else renderGhosts();
+}
+
+// ---------- 描画 ----------
+const curEl = () => $("#stage .card");
+function cardHTML(c, i) {
+  if (!c) {
+    if (state.mainLoading) return { cls: "pending", html: `<div class="meta">${state.cards.length + 1} 枚目</div><h2><span class="spinner"></span>カードを作っています…</h2><div class="body">LLM が続きを区切っています。</div>` };
+    if (state.mainError && !state.cards.length) return { cls: "", html: `<h2 class="err">生成に失敗しました</h2><div class="body">${esc(state.mainError)}</div><p><button onclick="goHome()">入力に戻る</button></p>` };
+    return endHTML();
+  }
+  if (c.pending) return { cls: "pending", html: `<div class="meta"><span class="tag ${c.kind}">${c.kind === "huh" ? "ん？" : "質問"}</span></div>${c.question ? `<div class="q">Q. ${esc(c.question)}</div>` : ""}<h2><span class="spinner"></span>考えています…</h2>${c.error ? `<div class="body err">${esc(c.error)}</div>` : ""}` };
+  const mains = state.cards.filter((x) => x.kind === "main");
+  const pos = c.kind === "main" ? `${mains.indexOf(c) + 1} / ${mains.length}${state.mainLoading ? "+" : ""}` : "";
+  const tag = c.kind === "huh" ? `<span class="tag huh">ん？の補足</span>` : c.kind === "answer" ? `<span class="tag answer">回答</span>` : c.gap ? `<span class="tag gap">要注意: ${esc(c.head)}</span>` : "";
+  const verbatim = c.kind === "main" && state.mode === "verbatim";
+  let html = `<div class="meta">${pos}${tag}</div>`;
+  if (c.question) html += `<div class="q">Q. ${esc(c.question)}</div>`;
+  html += `<h2>${esc(c.head)}</h2><div class="body">${md(c.body, verbatim)}</div>`;
+  if (c.check) html += `<div class="check">${esc(c.check)}</div>`;
+  if (!verbatim && c.source) html += `<details class="src"><summary>原文${c.refs?.length ? `（区切り ${c.refs.join(", ")}）` : ""}</summary><div>${md(c.source, true)}</div></details>`;
+  if (c.reaction) html += `<div class="seen ${c.reaction}">${{ nod: "✓ うん", huh: "ん？", ask: "質問した" }[c.reaction]}</div>`;
+  return { cls: "", html, real: true };
+}
+function endHTML() {
+  const n = (r) => state.cards.filter((c) => c.reaction === r).length;
+  const sec = Math.round((Date.now() - state.t0) / 1000);
+  return { cls: "end", html: `<h2>おわり</h2>
+    <div class="stats"><div><b>${state.cards.filter((c) => c.kind === "main").length}</b>枚</div><div><b style="color:var(--nod)">${n("nod")}</b>うん</div><div><b style="color:var(--huh)">${n("huh")}</b>ん？</div><div><b style="color:var(--ask)">${n("ask")}</b>質問</div><div><b>${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}</b>経過</div></div>
+    ${state.mainError ? `<p class="err">途中でエラー: ${esc(state.mainError)}</p>` : ""}
+    <p class="hint">頷いていないカード（灰色の点）があれば上の点から飛べます。</p>
+    <button onclick="jump(0)">最初から見直す</button><button onclick="goHome()">新しい文書</button>` };
+}
+function render(anim) {
+  const old = curEl();
+  if (old) old.remove();
+  const c = state.cards[state.idx];
+  const { cls, html, real } = cardHTML(c, state.idx);
+  const el = document.createElement("div");
+  el.className = `card ${cls} ${anim || ""}`;
+  el.innerHTML = html;
+  if (real) el.dataset.real = "1";
+  $("#stage").appendChild(el);
+  if (anim) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("enter", "enter-back")));
+  renderGhosts(); renderDots();
+}
+function renderGhosts() {
+  $("#stage").querySelectorAll(".ghost").forEach((g) => g.remove());
+  const rest = state.cards.length - state.idx - 1 + (state.mainLoading ? 1 : 0);
+  ["g2", "g1"].forEach((g, k) => { if (rest > 1 - k) { const d = document.createElement("div"); d.className = "ghost " + g; $("#stage").prepend(d); } });
+  const mains = state.cards.filter((x) => x.kind === "main");
+  $("#count").textContent = `うん ${mains.filter((c) => c.reaction).length} / ${mains.length}${state.mainLoading ? "+" : ""}`;
+}
+function renderDots() {
+  $("#dots").innerHTML = state.cards.map((c, i) => `<span class="dot ${c.kind !== "main" ? "sub" : ""} ${c.reaction || ""} ${i === state.idx ? "cur" : ""}" data-i="${i}" title="${esc(c.head || "")}"></span>`).join("");
+}
+$("#dots").addEventListener("click", (e) => { const i = e.target.dataset?.i; if (i != null) jump(+i); });
+
+// ---------- 操作 ----------
+let animating = false;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function stamp(el, kind, text) { const s = document.createElement("div"); s.className = `stamp ${kind}`; s.textContent = text; el.appendChild(s); }
+
+async function nod() {
+  const c = state.cards[state.idx], el = curEl();
+  if (!c || c.pending || animating) { if (el && c?.pending) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); } return; }
+  animating = true;
+  if (!c.reaction) c.reaction = "nod";
+  stamp(el, "nod", "うん");
+  el.classList.add("nodding");
+  await wait(260);
+  el.classList.add("leave");
+  await wait(150);
+  state.idx++;
+  render("enter");
+  animating = false;
+}
+async function forward() { if (state.idx < state.cards.length) { state.idx++; render("enter"); } }
+function back() { if (state.idx > 0) { state.idx--; render("enter-back"); } }
+function jump(i) { state.idx = Math.max(0, Math.min(i, state.cards.length)); render("enter"); }
+function goHome() { $("#deck").classList.add("hidden"); $("#setup").classList.remove("hidden"); }
+
+async function ask(kind, question = "") {
+  const c = state.cards[state.idx], el = curEl();
+  if (!c || c.pending || animating) return;
+  animating = true;
+  c.reaction = kind === "huh" ? "huh" : (c.reaction === "huh" ? "huh" : "ask");
+  if (kind === "huh") { stamp(el, "huh", "ん？"); el.classList.add("tilt"); await wait(420); }
+  else { stamp(el, "ask", "質問"); await wait(260); }
+  el.classList.add("leave"); await wait(150);
+  const from = state.idx;
+  state.history.push({ head: c.head, kind, question });
+  const ph = { pending: true, kind: kind === "huh" ? "huh" : "answer", question, head: "", body: "" };
+  state.cards.splice(from + 1, 0, ph);
+  state.idx = from + 1;
+  render("enter");
+  animating = false;
+  const real = state.cards.filter((x) => !x.pending);
+  const payload = { deckId: state.deckId, cardIndex: real.indexOf(c), kind, question, history: state.history.slice(0, -1),
+    cards: real.map((x) => ({ head: x.head, body: x.body, source: x.source, kind: x.kind })) };
+  let got = 0, last = null;
+  try {
+    await stream("/api/ask", payload, (m) => {
+      if (m.type === "card") {
+        const card = { ...m.card, reaction: null };
+        const at = state.cards.indexOf(ph);
+        if (at >= 0) state.cards[at] = card; else state.cards.splice(state.cards.indexOf(last) + 1, 0, card);
+        last = card; got++;
+        onCardsChanged(state.cards.indexOf(card));
+      }
+      if (m.type === "error") throw new Error(m.error);
+    });
+    if (!got) throw new Error("回答が空でした");
+  } catch (e) {
+    const at = state.cards.indexOf(ph);
+    if (at >= 0) { ph.error = String(e.message || e); if (at === state.idx) render(); }
+    else { state.cards.splice(state.cards.indexOf(last) + 1, 0, { kind: "answer", head: "（途中でエラー）", body: String(e.message || e), reaction: null }); renderDots(); }
+  }
+}
+
+// ---------- キー操作 ----------
+document.addEventListener("keydown", (e) => {
+  if ($("#deck").classList.contains("hidden")) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); start(); }
+    return;
+  }
+  if (e.target === $("#qin")) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === " " || e.key === "Enter") { e.preventDefault(); return nod(); }
+  if (e.key === "?" || e.key === "？" || (e.code === "Slash" && e.shiftKey)) { e.preventDefault(); return ask("huh"); }
+  if (e.key === "ArrowLeft" || e.key === "Backspace") { e.preventDefault(); return back(); }
+  if (e.key === "ArrowRight") { e.preventDefault(); return forward(); }
+  if (e.key === "Escape") return;
+  if (e.key.length === 1 || e.key === "Process") $("#qin").focus(); // 押したキーはそのまま入力欄に入る
+});
+$("#qin").addEventListener("keydown", (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === "Escape") { e.preventDefault(); $("#qin").value = ""; $("#qin").blur(); }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const v = $("#qin").value.trim();
+    $("#qin").value = ""; $("#qin").blur();
+    if (!v) return;
+    if (v === "?" || v === "？") ask("huh"); else ask("question", v);
+  }
+});
+$("#go").onclick = start;
+$("#home").onclick = goHome;
+$("#b-nod").onclick = (e) => { e.currentTarget.blur(); nod(); };
+$("#b-huh").onclick = (e) => { e.currentTarget.blur(); ask("huh"); };
+$("#b-back").onclick = (e) => { e.currentTarget.blur(); back(); };
+</script>
+</body>
+</html>
