@@ -60,6 +60,8 @@
   .check::before { content: "確認: "; font-weight: 700; }
   details.src { margin-top: 16px; font-size: 13.5px; color: var(--sub); }
   details.src summary { cursor: pointer; }
+  .src-open { margin-top: 16px; font-size: 13.5px; color: var(--sub); white-space: pre-wrap; padding: 8px 12px; border-left: 3px solid var(--line); line-height: 1.7; }
+  .src-open::before { content: "原文"; display: block; font-size: 11px; font-weight: 700; letter-spacing: .1em; margin-bottom: 2px; }
   details.src div { white-space: pre-wrap; margin-top: 6px; padding: 8px 12px; border-left: 3px solid var(--line); line-height: 1.7; }
   .pending .body { color: var(--sub); }
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--ink); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
@@ -105,8 +107,7 @@
     <input id="purpose" placeholder="目的（任意）例: 会議計画書の日付・金額・人名が正しいか確認したい">
   </div>
   <div class="row">
-    <label><input type="radio" name="mode" value="verbatim" checked> 原文をそのまま区切る（改変なし・確認向け）</label>
-    <label><input type="radio" name="mode" value="explain"> 噛み砕いて言い直す（理解向け）</label>
+    <label><input type="checkbox" id="showSrc"> 原文を常に表示（言い直した説明の下に、元の文をそのまま出す）</label>
   </div>
   <div class="row">
     <label>モデル <select id="model"><option value="haiku">Haiku（速い）</option><option value="sonnet" selected>Sonnet</option><option value="opus">Opus（丁寧）</option></select></label>
@@ -137,7 +138,7 @@
 
 <script>
 const $ = (s) => document.querySelector(s);
-const state = { deckId: null, cards: [], idx: 0, mainLoading: false, mainError: "", busy: false, history: [], t0: 0, mode: "verbatim" };
+const state = { deckId: null, cards: [], idx: 0, mainLoading: false, mainError: "", busy: false, history: [], t0: 0, mode: "explain", showSrc: false };
 
 // ---------- 表示用の小さな Markdown ----------
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -182,7 +183,8 @@ async function start() {
   const text = $("#src").value;
   if (!text.trim()) return $("#src").focus();
   Object.assign(state, { deckId: null, cards: [], idx: 0, mainLoading: true, mainError: "", busy: false, history: [], t0: Date.now(),
-    mode: document.querySelector("input[name=mode]:checked").value });
+    mode: "explain", showSrc: $("#showSrc").checked });
+  localStorage.setItem("unazuki.showSrc", state.showSrc ? "1" : "");
   $("#setup").classList.add("hidden"); $("#deck").classList.remove("hidden");
   render(); keepFocus();
   try {
@@ -228,7 +230,8 @@ function cardHTML(c, i) {
   if (c.question) html += `<div class="q">Q. ${esc(c.question)}</div>`;
   html += `<h2>${esc(c.head)}</h2><div class="body">${md(c.body, verbatim)}</div>`;
   if (c.check) html += `<div class="check">${esc(c.check)}</div>`;
-  if (!verbatim && c.source) html += `<details class="src"><summary>原文${c.refs?.length ? `（区切り ${c.refs.join(", ")}）` : ""}</summary><div>${md(c.source, true)}</div></details>`;
+  if (!verbatim && c.source && state.showSrc) html += `<div class="src-open">${md(c.source, true)}</div>`;
+  else if (!verbatim && c.source) html += `<details class="src"><summary>原文${c.refs?.length ? `（区切り ${c.refs.join(", ")}）` : ""}</summary><div>${md(c.source, true)}</div></details>`;
   if (c.reaction) html += `<div class="seen ${c.reaction}">${{ nod: "✓ うん", huh: "ん？", ask: "質問した" }[c.reaction]}</div>`;
   return { cls: "", html, real: true };
 }
@@ -434,6 +437,7 @@ qin.addEventListener("input", () => {
 document.addEventListener("mouseup", () => setTimeout(keepFocus, 0));
 window.addEventListener("focus", keepFocus);
 $("#go").onclick = start;
+$("#showSrc").checked = !!localStorage.getItem("unazuki.showSrc");
 $("#home").onclick = goHome;
 const NOD_KEYS = [" ", "Enter", "ArrowRight"];
 document.addEventListener("keyup", (e) => { if (NOD_KEYS.includes(e.key)) pressUp(); });
