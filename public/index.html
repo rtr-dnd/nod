@@ -37,6 +37,12 @@
   .dot { width: 9px; height: 9px; border-radius: 3px; background: #ddd6c8; cursor: pointer; }
   .dot.sub { width: 6px; height: 6px; border-radius: 50%; }
   .dot.nod { background: var(--nod); } .dot.huh { background: var(--huh); } .dot.ask { background: var(--ask); }
+  .dot.sec { width: 4px; height: 14px; border-radius: 2px; opacity: .55; } .dot.sec.nod { opacity: 1; }
+  .card.section { border: 0; min-height: 40%; display: flex; flex-direction: column; justify-content: center; }
+  .card.section .sec-no { font-size: 13px; font-weight: 700; letter-spacing: .12em; margin-bottom: 10px; }
+  .card.section h2 { font-size: 30px; margin: 0 0 12px; }
+  .card.section .sec-n { font-size: 14px; color: var(--sub); }
+  .sec-chip { font-size: 12px; font-weight: 700; }
   .dot.cur { outline: 2px solid var(--ink); outline-offset: 1px; }
   #stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; padding: 8px 16px; perspective: 900px; overflow: hidden; }
   .ghost, .card { position: absolute; width: min(680px, calc(100% - 32px)); border-radius: 18px; background: var(--card);
@@ -206,7 +212,7 @@ function onCardsChanged(changedIdx) {
   const el = curEl();
   if (el && el._sig !== sigOf(state.idx)) {
     const fresh = buildCard(state.idx);
-    el.className = fresh.className; el.innerHTML = fresh.innerHTML; el._sig = fresh._sig;
+    el.className = fresh.className; el.innerHTML = fresh.innerHTML; el._sig = fresh._sig; el.style.cssText = fresh.style.cssText;
     if (fresh.dataset.real) el.dataset.real = "1"; else delete el.dataset.real;
     [...el.children].forEach((ch) => ch.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 }));
   }
@@ -215,6 +221,13 @@ function onCardsChanged(changedIdx) {
 
 // ---------- 描画 ----------
 const curEl = () => $("#stage .card:not(.leaving)");
+// 話題ごとの色(背景, 文字)
+const SEC_COLORS = [["#e6effb", "#2f5fae"], ["#fdebdf", "#b5541a"], ["#e3f3e9", "#2a7d50"], ["#efe8fa", "#6b45ad"], ["#faf1d4", "#8a6a00"], ["#e1f1f4", "#1b7584"]];
+function secOf(i) { // i 枚目のカードが属する話題 {n: 何番目の話題, card, color}
+  let n = 0, card = null;
+  for (let k = 0; k <= i && k < state.cards.length; k++) if (state.cards[k].kind === "section") { n++; card = state.cards[k]; }
+  return card ? { n, card, color: SEC_COLORS[(n - 1) % SEC_COLORS.length] } : null;
+}
 function cardHTML(c, i) {
   if (!c) {
     if (state.mainLoading) return { cls: "pending", html: `<div class="meta">${state.cards.length + 1} 枚目</div><h2><span class="spinner"></span>カードを作っています…</h2><div class="body">LLM が続きを区切っています。</div>` };
@@ -222,8 +235,15 @@ function cardHTML(c, i) {
     return endHTML();
   }
   if (c.pending) return { cls: "pending", html: `<div class="meta"><span class="tag ${c.kind}">${c.kind === "huh" ? "ん？" : "質問"}</span></div>${c.question ? `<div class="q">Q. ${esc(c.question)}</div>` : ""}<h2><span class="spinner"></span>考えています…</h2>${c.error ? `<div class="body err">${esc(c.error)}</div>` : ""}` };
-  const mains = state.cards.filter((x) => x.kind === "main");
-  const pos = `<span class="pos"></span>`;
+  const sec = secOf(i);
+  if (c.kind === "section") {
+    let n = 0, k = i + 1;
+    for (; k < state.cards.length && state.cards[k].kind !== "section"; k++) if (state.cards[k].kind === "main") n++;
+    const more = k >= state.cards.length && state.mainLoading ? "〜" : "";
+    return { cls: "section", style: `background:${sec.color[0]};color:${sec.color[1]}`, real: true,
+      html: `<div class="sec-no">話題 ${sec.n}</div><h2>${esc(c.head)}</h2><div class="sec-n">このあと ${n}${more} 枚</div><div class="meta" style="margin-top:14px"><span class="pos"></span></div>` };
+  }
+  const pos = `<span class="pos"></span>` + (sec ? `<span class="sec-chip" style="color:${sec.color[1]}">● ${esc(sec.card.head)}</span>` : "");
   const tag = c.kind === "huh" ? `<span class="tag huh">ん？の補足</span>` : c.kind === "answer" ? `<span class="tag answer">回答</span>` : c.gap ? `<span class="tag gap">要注意: ${esc(c.head)}</span>` : "";
   const verbatim = c.kind === "main" && state.mode === "verbatim";
   let html = `<div class="meta">${pos}${tag}</div>`;
@@ -233,7 +253,7 @@ function cardHTML(c, i) {
   if (!verbatim && c.source && state.showSrc) html += `<div class="src-open">${md(c.source, true)}</div>`;
   else if (!verbatim && c.source) html += `<details class="src"><summary>原文${c.refs?.length ? `（区切り ${c.refs.join(", ")}）` : ""}</summary><div>${md(c.source, true)}</div></details>`;
   if (c.reaction) html += `<div class="seen ${c.reaction}">${{ nod: "✓ うん", huh: "ん？", ask: "質問した" }[c.reaction]}</div>`;
-  return { cls: "", html, real: true };
+  return { cls: "", html, real: true, style: sec ? `border-top: 4px solid ${sec.color[1]}` : "" };
 }
 function endHTML() {
   const n = (r) => state.cards.filter((c) => c.reaction === r).length;
@@ -246,9 +266,10 @@ function endHTML() {
 }
 const sigOf = (i) => state.cards[i] || (state.mainLoading ? "loading" : "end");
 function buildCard(i) {
-  const { cls, html, real } = cardHTML(state.cards[i], i);
+  const { cls, html, real, style } = cardHTML(state.cards[i], i);
   const el = document.createElement("div");
   el.className = `card ${cls}`;
+  if (style) el.style.cssText = style;
   el.innerHTML = html;
   if (real) el.dataset.real = "1";
   el._sig = sigOf(i);
@@ -281,12 +302,16 @@ function renderGhosts() {
   ["g2", "g1"].forEach((g, k) => { if (rest > 1 - k) { const d = document.createElement("div"); d.className = "ghost " + g; $("#stage").prepend(d); } });
   const mains = state.cards.filter((x) => x.kind === "main");
   const total = state.cards.length;
-  const pe = $("#stage .card .pos");
+  const sn = $("#stage .card:not(.leaving) .sec-n"); // 話題カードの「このあと N 枚」は届くたびに更新
+  if (sn && state.cards[state.idx]?.kind === "section") sn.textContent = buildCard(state.idx).querySelector(".sec-n").textContent;
+  const pe = $("#stage .card:not(.leaving) .pos");
   if (pe) pe.textContent = `${state.idx + 1} / ${total}${state.mainLoading ? "+" : ""} 枚目`;
   $("#count").innerHTML = `<b style="color:var(--ink);font-size:15px">${Math.min(state.idx + 1, total)} / ${total}${state.mainLoading ? "+" : ""} 枚</b>　うん ${state.cards.filter((c) => c.reaction).length}${state.mainLoading ? "　(生成中)" : ""}`;
 }
 function renderDots() {
-  $("#dots").innerHTML = state.cards.map((c, i) => `<span class="dot ${c.kind !== "main" ? "sub" : ""} ${c.reaction || ""} ${i === state.idx ? "cur" : ""}" data-i="${i}" title="${esc(c.head || "")}"></span>`).join("");
+  $("#dots").innerHTML = state.cards.map((c, i) => c.kind === "section"
+    ? `<span class="dot sec ${c.reaction || ""} ${i === state.idx ? "cur" : ""}" style="background:${secOf(i).color[1]}" data-i="${i}" title="${esc(c.head)}"></span>`
+    : `<span class="dot ${c.kind !== "main" ? "sub" : ""} ${c.reaction || ""} ${i === state.idx ? "cur" : ""}" data-i="${i}" title="${esc(c.head || "")}"></span>`).join("");
 }
 $("#dots").addEventListener("click", (e) => { const i = e.target.dataset?.i; if (i != null) jump(+i); });
 

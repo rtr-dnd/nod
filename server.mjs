@@ -63,6 +63,7 @@ function splitPrompt(deck) {
   const purpose = deck.purpose ? `\nユーザーの目的: ${deck.purpose}\n` : "";
   const common = `- 全ての区切りを番号順に、漏れなく重複なくカバーすること(前のカードの to + 1 が次のカードの from)。
 - 1枚 = 一度に「うん」と頷ける1つの意味のまとまり(1つの主張、1つの項目、1〜2個の数値)。迷ったら細かく分ける。数値・日付・固有名詞が密集しているところは特に細かく。見出しや前置きだけの区切りは次とまとめてよい。
+- 話題の区切り: 話題が切り替わるところ(章や大きなまとまりの始まり)では、その話題の最初のカードの直前に {"section":"予算について"} のような行を1つ出す。文書の最初の話題にも出す。section は「〜について」の形の短い名前(15字以内)。細かく出しすぎない(目安は数枚〜十数枚ごと。短い文書なら2〜5個)。話題の区切りの行には from/to を書かない。
 - head は、そのカードで言っていることを一言で言った自然な短文(例:「開催は8月26日と27日の2日間です」)。単語の羅列にしない。原文にない事実を足さない。数値・日付・金額は原文の書き方のまま書く(「1,200,000円」を「120万円」にしない、年を省かない)。`;
   if (deck.mode === "explain") {
     return `以下は番号付きの区切りに分けた原文です。これを、ユーザーが順に頷きながら理解できるカード列に再構成してください。${purpose}
@@ -89,7 +90,7 @@ ${numbered(deck)}`;
 
 function askPrompt(deck, { cardIndex, kind, question, cards, history }) {
   const cur = cards[cardIndex] || {};
-  const list = cards.map((c, i) => `${i === cardIndex ? "▶" : " "} #${i + 1} ${c.head}${c.kind !== "main" ? `(補足: ${c.kind})` : ""}`).join("\n");
+  const list = cards.map((c, i) => `${i === cardIndex ? "▶" : " "} #${i + 1} ${c.head}${c.kind === "section" ? "【話題の区切り】" : c.kind !== "main" ? `(補足: ${c.kind})` : ""}`).join("\n");
   const hist = (history || []).slice(-8).map((h) => `- カード「${h.head}」で ${h.kind === "huh" ? "「ん？」" : `質問「${h.question}」`}`).join("\n");
   const curText = [cur.body, cur.source && cur.source !== cur.body ? `(原文) ${cur.source}` : ""].filter(Boolean).join("\n");
   const ask = kind === "huh"
@@ -199,6 +200,7 @@ async function handleDeck(req, res) {
     prompt: splitPrompt(deck), model: deck.model, signal: ac.signal,
     onLine: (o) => {
       log(deck.id, { ev: "raw", o });
+      if (o.section) { send({ type: "card", card: { kind: "section", head: String(o.section).slice(0, 40), body: "" } }); return; }
       let from = parseInt(o.from), to = parseInt(o.to);
       if (!Number.isFinite(from) || !Number.isFinite(to)) return;
       // 噛み砕くモードでは、同じ区切りを複数カードに分けて説明してよい
