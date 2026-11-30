@@ -38,10 +38,12 @@
   .dot.sub { width: 6px; height: 6px; border-radius: 50%; }
   .dot.nod { background: var(--nod); } .dot.huh { background: var(--huh); } .dot.ask { background: var(--ask); }
   .dot.sec { width: 4px; height: 14px; border-radius: 2px; opacity: .55; } .dot.sec.nod { opacity: 1; }
-  .card.section { border: 0; min-height: 40%; display: flex; flex-direction: column; justify-content: center; }
-  .card.section .sec-no { font-size: 13px; font-weight: 700; letter-spacing: .12em; margin-bottom: 10px; }
-  .card.section h2 { font-size: 30px; margin: 0 0 12px; }
-  .card.section .sec-n { font-size: 14px; color: var(--sub); }
+  .card.section { border: 0; min-height: 40%; display: flex; flex-direction: column; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+  .card.section .meta { color: rgba(255,255,255,.72); }
+  .card.section .sec-body { margin: auto 0; padding: 10px 0 18px; }
+  .card.section .sec-n { font-size: 14px; font-weight: 700; letter-spacing: .06em; color: rgba(255,255,255,.8); margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+  .card.section h2 { font-size: 32px; margin: 0; color: #fff; }
+  .card.section .seen { color: #fff; }
   .sec-chip { font-size: 12px; font-weight: 700; }
   .dot.cur { outline: 2px solid var(--ink); outline-offset: 1px; }
   #stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; padding: 8px 16px; perspective: 900px; overflow: hidden; }
@@ -239,9 +241,9 @@ function cardHTML(c, i) {
   if (c.kind === "section") {
     let n = 0, k = i + 1;
     for (; k < state.cards.length && state.cards[k].kind !== "section"; k++) if (state.cards[k].kind === "main") n++;
-    const more = k >= state.cards.length && state.mainLoading ? "〜" : "";
-    return { cls: "section", style: `background:${sec.color[0]};color:${sec.color[1]}`, real: true,
-      html: `<div class="sec-no">話題 ${sec.n}</div><h2>${esc(c.head)}</h2><div class="sec-n">このあと ${n}${more} 枚</div><div class="meta" style="margin-top:14px"><span class="pos"></span></div>` };
+    const more = k >= state.cards.length && state.mainLoading ? "+" : "";
+    return { cls: "section", style: `background:${sec.color[1]}`, real: true,
+      html: `<div class="meta"><span class="pos"></span></div><div class="sec-body"><div class="sec-n">#${sec.n} - ${n}${more}枚</div><h2>${esc(c.head)}</h2></div>` };
   }
   const pos = `<span class="pos"></span>` + (sec ? `<span class="sec-chip" style="color:${sec.color[1]}">● ${esc(sec.card.head)}</span>` : "");
   const tag = c.kind === "huh" ? `<span class="tag huh">ん？の補足</span>` : c.kind === "answer" ? `<span class="tag answer">回答</span>` : c.gap ? `<span class="tag gap">要注意: ${esc(c.head)}</span>` : "";
