@@ -220,7 +220,7 @@ function cardHTML(c, i) {
   }
   if (c.pending) return { cls: "pending", html: `<div class="meta"><span class="tag ${c.kind}">${c.kind === "huh" ? "ん？" : "質問"}</span></div>${c.question ? `<div class="q">Q. ${esc(c.question)}</div>` : ""}<h2><span class="spinner"></span>考えています…</h2>${c.error ? `<div class="body err">${esc(c.error)}</div>` : ""}` };
   const mains = state.cards.filter((x) => x.kind === "main");
-  const pos = c.kind === "main" ? `${mains.indexOf(c) + 1} / ${mains.length}${state.mainLoading ? "+" : ""}` : "";
+  const pos = `<span class="pos"></span>`;
   const tag = c.kind === "huh" ? `<span class="tag huh">ん？の補足</span>` : c.kind === "answer" ? `<span class="tag answer">回答</span>` : c.gap ? `<span class="tag gap">要注意: ${esc(c.head)}</span>` : "";
   const verbatim = c.kind === "main" && state.mode === "verbatim";
   let html = `<div class="meta">${pos}${tag}</div>`;
@@ -258,7 +258,10 @@ function renderGhosts() {
   const rest = state.cards.length - state.idx - 1 + (state.mainLoading ? 1 : 0);
   ["g2", "g1"].forEach((g, k) => { if (rest > 1 - k) { const d = document.createElement("div"); d.className = "ghost " + g; $("#stage").prepend(d); } });
   const mains = state.cards.filter((x) => x.kind === "main");
-  $("#count").textContent = `うん ${mains.filter((c) => c.reaction).length} / ${mains.length}${state.mainLoading ? "+" : ""}`;
+  const total = state.cards.length;
+  const pe = $("#stage .card .pos");
+  if (pe) pe.textContent = `${state.idx + 1} / ${total}${state.mainLoading ? "+" : ""} 枚目`;
+  $("#count").innerHTML = `<b style="color:var(--ink);font-size:15px">${Math.min(state.idx + 1, total)} / ${total}${state.mainLoading ? "+" : ""} 枚</b>　うん ${state.cards.filter((c) => c.reaction).length}${state.mainLoading ? "　(生成中)" : ""}`;
 }
 function renderDots() {
   $("#dots").innerHTML = state.cards.map((c, i) => `<span class="dot ${c.kind !== "main" ? "sub" : ""} ${c.reaction || ""} ${i === state.idx ? "cur" : ""}" data-i="${i}" title="${esc(c.head || "")}"></span>`).join("");
