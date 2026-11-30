@@ -264,8 +264,8 @@ async function render(dir = 1, exit = null) {
   const enterDelay = exit ? exit.enterAt : 60;
   if (old) anims.push(old.animate(exit ? exit.frames : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${dir * -40}px) scale(.98)` }],
     { duration: exitDur, easing: exit ? "linear" : "ease-in", fill: "forwards" }));
-  anims.push(el.animate([{ opacity: 0, transform: `translateY(${dir * 24}px) scale(.96)` }, { opacity: 1, transform: "none" }],
-    { duration: 240, delay: old ? enterDelay : 0, easing: "cubic-bezier(.2,.8,.3,1)", fill: "backwards" }));
+  anims.push(el.animate([{ opacity: 0, transform: `translateY(${dir * 12}px) scale(.98)` }, { opacity: 1, transform: "none" }],
+    { duration: 170, delay: old ? enterDelay : 0, easing: "cubic-bezier(.2,.8,.3,1)", fill: "backwards" }));
   running = anims;
   await Promise.all(anims.map((a) => a.finished.catch(() => {})));
   if (old) old.remove();
@@ -292,12 +292,12 @@ function stamp(el, kind, text) { const s = document.createElement("div"); s.clas
 const finishRunning = () => running.forEach((a) => { try { a.finish(); } catch {} });
 
 // うん: 小さく頷く(下に沈んで戻る) → そのまま上に抜ける。抜け始めと同時に次のカードが下からせり上がる
-const NOD = { duration: 480, enterAt: 230, frames: [
+const NOD = { duration: 250, enterAt: 175, frames: [
   { offset: 0, transform: "translateY(0) rotateX(0deg)", opacity: 1, easing: "cubic-bezier(.3,0,.5,1)" },
-  { offset: .28, transform: "translateY(14px) rotateX(14deg)", opacity: 1, easing: "cubic-bezier(.4,0,.4,1)" },
-  { offset: .55, transform: "translateY(0) rotateX(0deg)", opacity: 1, easing: "cubic-bezier(.5,0,.9,.7)" },
-  { offset: .88, transform: "translateY(-90px) rotateX(0deg) scale(.98)", opacity: 1, easing: "linear" },
-  { offset: 1, transform: "translateY(-115px) rotateX(0deg) scale(.98)", opacity: 0 } ] };
+  { offset: .3, transform: "translateY(7px) rotateX(9deg)", opacity: 1, easing: "cubic-bezier(.4,0,.4,1)" },
+  { offset: .58, transform: "translateY(0) rotateX(0deg)", opacity: 1, easing: "ease-in" },
+  { offset: .72, transform: "translateY(-12px) rotateX(0deg)", opacity: 1, easing: "linear" },
+  { offset: 1, transform: "translateY(-30px) rotateX(0deg)", opacity: 0 } ] };
 const HUH = { duration: 640, enterAt: 460, frames: [
   { offset: 0, transform: "rotate(0deg) translateX(0)", opacity: 1, easing: "cubic-bezier(.3,0,.3,1)" },
   { offset: .45, transform: "rotate(-5deg) translateX(-10px)", opacity: 1 },
