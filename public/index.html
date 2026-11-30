@@ -286,18 +286,12 @@ function renderDots() {
 $("#dots").addEventListener("click", (e) => { const i = e.target.dataset?.i; if (i != null) jump(+i); });
 
 // ---------- 操作 ----------
-let animating = false, queued = 0;
+let animating = false;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function stamp(el, kind, text) { const s = document.createElement("div"); s.className = `stamp ${kind}`; s.textContent = text; el.appendChild(s); }
 const finishRunning = () => running.forEach((a) => { try { a.finish(); } catch {} });
 
 // うん: 小さく頷く(下に沈んで戻る) → そのまま上に抜ける。抜け始めと同時に次のカードが下からせり上がる
-const NOD = { duration: 250, enterAt: 175, frames: [
-  { offset: 0, transform: "translateY(0) rotateX(0deg)", opacity: 1, easing: "cubic-bezier(.3,0,.5,1)" },
-  { offset: .3, transform: "translateY(7px) rotateX(9deg)", opacity: 1, easing: "cubic-bezier(.4,0,.4,1)" },
-  { offset: .58, transform: "translateY(0) rotateX(0deg)", opacity: 1, easing: "ease-in" },
-  { offset: .72, transform: "translateY(-12px) rotateX(0deg)", opacity: 1, easing: "linear" },
-  { offset: 1, transform: "translateY(-30px) rotateX(0deg)", opacity: 0 } ] };
 const HUH = { duration: 640, enterAt: 460, frames: [
   { offset: 0, transform: "rotate(0deg) translateX(0)", opacity: 1, easing: "cubic-bezier(.3,0,.3,1)" },
   { offset: .45, transform: "rotate(-5deg) translateX(-10px)", opacity: 1 },
@@ -309,18 +303,39 @@ const ASK = { duration: 420, enterAt: 220, frames: [
   { offset: .9, transform: "translateY(-80px) scale(.98)", opacity: 1 },
   { offset: 1, transform: "translateY(-100px) scale(.98)", opacity: 0 } ] };
 
-async function nod() {
+// うんは「押す」と「離す」に分かれる: 押したらカードが沈んだまま止まり、離したら戻って上に抜ける
+const DIP = "translateY(7px) rotateX(9deg)";
+let pressed = null, nodDone = Promise.resolve(), downPending = false, upEarly = false;
+async function pressDown() {
+  if (pressed || downPending) return;
+  if (animating) { // 連打: 前の動きを早送りしてから
+    downPending = true; upEarly = false;
+    finishRunning(); await nodDone;
+    downPending = false;
+  }
   const c = state.cards[state.idx], el = curEl();
-  if (animating) { queued++; finishRunning(); return; } // 連打したら今の動きを早送りして次へ
   if (!c || c.pending) { if (el && c?.pending) el.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(0)" }], { duration: 280 }); return; }
+  stamp(el, "nod", "うん");
+  pressed = { el, c, dip: el.animate([{ transform: "none" }, { transform: DIP }], { duration: 90, easing: "cubic-bezier(.3,0,.5,1)", fill: "forwards" }) };
+  if (upEarly) { upEarly = false; pressUp(); } // 早送り待ちの間に離されていた
+}
+function pressUp() {
+  if (!pressed) { if (downPending) upEarly = true; return; }
+  const { el, c, dip } = pressed;
+  pressed = null;
+  if (curEl() !== el) { dip.cancel(); return; }
+  const from = getComputedStyle(el).transform; // 途中で離しても、今の位置からなめらかに戻る
   animating = true;
   if (!c.reaction) c.reaction = "nod";
-  stamp(el, "nod", "うん");
   state.idx++;
-  await render(1, NOD);
-  animating = false;
-  if (queued) { queued--; nod(); }
+  nodDone = render(1, { duration: 190, enterAt: 115, frames: [
+    { offset: 0, transform: from === "none" ? "none" : from, opacity: 1, easing: "cubic-bezier(.3,0,.6,1)" },
+    { offset: .4, transform: "translateY(0) rotateX(0deg)", opacity: 1, easing: "ease-in" },
+    { offset: .6, transform: "translateY(-12px) rotateX(0deg)", opacity: 1, easing: "linear" },
+    { offset: 1, transform: "translateY(-30px) rotateX(0deg)", opacity: 0 } ] }).then(() => { animating = false; });
+  return nodDone;
 }
+async function nod() { await pressDown(); return pressUp(); } // 押して離すを一度に(全角スペースなど)
 function back() { if (state.idx > 0 && !animating) { finishRunning(); state.idx--; render(-1); } }
 function jump(i) { finishRunning(); state.idx = Math.max(0, Math.min(i, state.cards.length)); render(); }
 function goHome() { $("#deck").classList.add("hidden"); $("#setup").classList.remove("hidden"); }
@@ -374,7 +389,7 @@ let suppressIme = false; // IME オンで ? を押したとき、入力欄に入
 
 function hotkey(e) {
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
-  if (e.key === " " || e.key === "Enter" || e.key === "ArrowRight") { e.preventDefault(); nod(); return true; }
+  if (e.key === " " || e.key === "Enter" || e.key === "ArrowRight") { e.preventDefault(); if (!e.repeat) pressDown(); return true; }
   if (e.key === "ArrowLeft") { e.preventDefault(); back(); return true; }
   if (e.key === "?" || e.key === "？" || (e.code === "Slash" && e.shiftKey)) {
     e.preventDefault();
@@ -418,7 +433,12 @@ document.addEventListener("mouseup", () => setTimeout(keepFocus, 0));
 window.addEventListener("focus", keepFocus);
 $("#go").onclick = start;
 $("#home").onclick = goHome;
-$("#b-nod").onclick = (e) => { e.currentTarget.blur(); nod(); keepFocus(); };
+const NOD_KEYS = [" ", "Enter", "ArrowRight"];
+document.addEventListener("keyup", (e) => { if (NOD_KEYS.includes(e.key)) pressUp(); });
+window.addEventListener("blur", pressUp);
+const bNod = $("#b-nod");
+bNod.addEventListener("pointerdown", (e) => { e.preventDefault(); bNod.setPointerCapture(e.pointerId); pressDown(); });
+["pointerup", "pointercancel"].forEach((t) => bNod.addEventListener(t, () => { pressUp(); keepFocus(); }));
 $("#b-huh").onclick = (e) => { e.currentTarget.blur(); ask("huh"); keepFocus(); };
 $("#b-back").onclick = (e) => { e.currentTarget.blur(); back(); keepFocus(); };
 </script>
