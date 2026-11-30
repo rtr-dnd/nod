@@ -256,15 +256,17 @@ let running = [];
 async function render(dir = 1, exit = null) {
   const old = curEl();
   const el = buildCard(state.idx);
-  $("#stage").appendChild(el);
-  if (old) { old.classList.add("leaving"); $("#stage").appendChild(old); } // 古いカードを手前に
+  // 新しいカードは古いカードの「後ろ」に差し込む(古いカードを DOM 上で動かすと、はんこの CSS アニメーションが最初から再生されてしまう)
+  if (old) { old.classList.add("leaving"); $("#stage").insertBefore(el, old); } else $("#stage").appendChild(el);
   renderGhosts(); renderDots();
   const anims = [];
   const exitDur = exit ? exit.duration : 180;
   const enterDelay = exit ? exit.enterAt : 60;
-  if (old) anims.push(old.animate(exit ? exit.frames : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${dir * -40}px) scale(.98)` }],
+  // 重なっている間は、消えていくカードほど微かにぼかして、2枚の文字が同時に読めてしまわないようにする
+  const withBlur = (frames) => frames.map((f) => ({ ...f, filter: `blur(${((1 - (f.opacity ?? 1)) * 3).toFixed(2)}px)` }));
+  if (old) anims.push(old.animate(withBlur(exit ? exit.frames : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${dir * -40}px) scale(.98)` }]),
     { duration: exitDur, easing: exit ? "linear" : "ease-in", fill: "forwards" }));
-  anims.push(el.animate([{ opacity: 0, transform: `translateY(${dir * 12}px) scale(.98)` }, { opacity: 1, transform: "none" }],
+  anims.push(el.animate([{ opacity: 0, filter: "blur(3px)", transform: `translateY(${dir * 12}px) scale(.98)` }, { opacity: 1, filter: "blur(0px)", transform: "none" }],
     { duration: 170, delay: old ? enterDelay : 0, easing: "cubic-bezier(.2,.8,.3,1)", fill: "backwards" }));
   running = anims;
   await Promise.all(anims.map((a) => a.finished.catch(() => {})));
