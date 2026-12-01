@@ -28,6 +28,10 @@
   .primary { background: var(--ink); color: #fff; border: 0; border-radius: 10px; padding: 11px 22px; font-weight: 600; }
   .primary:disabled { opacity: .4; }
   .hint { color: var(--sub); font-size: 12px; }
+  .filebtn { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 7px 14px; cursor: pointer; font-size: 13px; }
+  .filebtn:hover { border-color: var(--sub); }
+  #setup.dragover #src { outline: 3px dashed var(--ask); outline-offset: -6px; }
+  #fileStatus.warn { color: #8a5a00; }
 
   /* ---------- カード画面 ---------- */
   #deck { height: 100%; display: flex; flex-direction: column; }
@@ -110,7 +114,11 @@
   <h1>うなずきカード</h1>
   <p class="lead">把握・確認したい長文を貼ると、LLM が「一度に頷ける単位」のカードに分けます。<br>
     <kbd>Space</kbd>/<kbd>Enter</kbd> で頷いて次へ、<kbd>?</kbd> で「ん？」と聞き返し、それ以外のキーを打つとそのまま質問できます。</p>
-  <textarea id="src" placeholder="ここに長文を貼り付け（AI が作った計画書のドラフト、状況報告など）"></textarea>
+  <textarea id="src" placeholder="ここに長文を貼り付け（AI が作った計画書のドラフト、状況報告など）&#10;PDF やテキストファイルをここにドロップしても読み込めます"></textarea>
+  <div class="row">
+    <label class="filebtn"><input type="file" id="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" hidden>PDF・テキストファイルを開く</label>
+    <span id="fileStatus" class="hint"></span>
+  </div>
   <div class="row">
     <input id="purpose" placeholder="目的（任意）例: 会議計画書の日付・金額・人名が正しいか確認したい">
   </div>
@@ -464,6 +472,31 @@ qin.addEventListener("input", () => {
 document.addEventListener("mouseup", () => setTimeout(keepFocus, 0));
 window.addEventListener("focus", keepFocus);
 $("#go").onclick = start;
+
+// ---------- ファイル読み込み(PDF はサーバでテキストにする) ----------
+async function loadFile(f) {
+  if (!f) return;
+  const st = $("#fileStatus"); st.className = "hint";
+  const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+  if (!isPdf) { $("#src").value = await f.text(); st.textContent = `${f.name} を読み込みました（${$("#src").value.length.toLocaleString()} 字）`; return; }
+  st.innerHTML = `<span class="spinner"></span>${esc(f.name)} から文字を取り出しています…（画像だけの PDF だと Claude が読むので数十秒〜数分かかります）`;
+  $("#go").disabled = true;
+  try {
+    const r = await fetch("/api/extract", { method: "POST", headers: { "Content-Type": "application/pdf" }, body: f });
+    const d = r.ok ? await r.json() : { error: await r.text() };
+    if (d.error) throw new Error(d.error);
+    $("#src").value = d.text;
+    const base = `${f.name}（${d.pages} ページ）から ${d.text.length.toLocaleString()} 字を取り出しました`;
+    if (d.method === "claude") { st.className = "hint warn"; st.textContent = `${base}。文字情報のない PDF だったので Claude が画像として読み取りました（${Math.round(d.ms / 1000)}秒）。読み違いがあり得るので、上の本文を確かめてください。`; }
+    else st.textContent = `${base}。改行やレイアウトが崩れている場合は上で直してから始めてください。`;
+    if (!$("#purpose").value) $("#purpose").focus();
+  } catch (e) { st.className = "hint err"; st.textContent = `読み込めませんでした: ${e.message || e}`; }
+  $("#go").disabled = false;
+}
+$("#file").addEventListener("change", (e) => { loadFile(e.target.files[0]); e.target.value = ""; });
+["dragenter", "dragover"].forEach((t) => $("#setup").addEventListener(t, (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); $("#setup").classList.add("dragover"); } }));
+["dragleave", "drop"].forEach((t) => $("#setup").addEventListener(t, () => $("#setup").classList.remove("dragover")));
+$("#setup").addEventListener("drop", (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); loadFile(e.dataTransfer.files[0]); } });
 $("#showSrc").checked = !!localStorage.getItem("unazuki.showSrc");
 $("#home").onclick = goHome;
 const NOD_KEYS = [" ", "Enter", "ArrowRight"];
